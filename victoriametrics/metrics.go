@@ -1,5 +1,7 @@
 package victoriametrics
 
+import "cscs.ch/hpcdata/util"
+
 const dcgmMetricPrefix = "cray_storage.dcgm."
 const dcgmMetricValueSuffix = "_value"
 
@@ -99,6 +101,62 @@ func buildSupportedMetrics(prefix string, suffix string, metrics map[string]stri
 
 var SupportedDCGMMetrics = buildSupportedMetrics(dcgmMetricPrefix, dcgmMetricValueSuffix, dcgmMetrics)
 var SupportedVmstatMetrics = buildSupportedMetrics(vmstatMetricPrefix, vmstatMetricValueSuffix, vmstatMetrics)
+
+// turnen (openchami): DCGM short names that are stored under a different
+// metric name than prefix + short name
+var turnenDCGMRenames = map[string]string{
+	"pcie_tx_bytes":          "pcie_tx_bytes_per_second",
+	"pcie_rx_bytes":          "pcie_rx_bytes_per_second",
+	"nvlink_tx_bytes":        "nvlink_tx_bytes_per_second",
+	"nvlink_rx_bytes":        "nvlink_rx_bytes_per_second",
+	"nvlink_bandwidth_total": "nvlink_throughput_bytes_per_second",
+}
+
+// turnen (openchami): classic catalog entries that have no turnen equivalent
+var turnenDCGMUnavailable = map[string]bool{
+	"ecc_sbe_volatile_total":            true,
+	"ecc_dbe_volatile_total":            true,
+	"ecc_sbe_aggregate_total":           true,
+	"ecc_dbe_aggregate_total":           true,
+	"retired_pages_sbe":                 true,
+	"retired_pages_dbe":                 true,
+	"retired_pages_pending":             true,
+	"uncorrectable_remapped_rows":       true,
+	"correctable_remapped_rows":         true,
+	"row_remap_failure":                 true,
+	"nvlink_flit_crc_error_count_total": true,
+	"nvlink_data_crc_error_count_total": true,
+	"nvlink_replay_error_count_total":   true,
+	"nvlink_recovery_error_count_total": true,
+	"vgpu_instance_license_status":      true,
+	"pcie_tx_throughput":                true,
+	"pcie_rx_throughput":                true,
+	"pcie_replay_counter":               true,
+}
+
+// resolve a short DCGM metric name for a cluster's VictoriaMetrics scheme.
+// vm == nil selects the classic clariden/daint naming (cray_storage.dcgm.<name>_value)
+func DCGMInfo(metricName string, vm *util.VMConfig) (MetricInfo, bool) {
+	info, ok := SupportedDCGMMetrics[metricName]
+	if !ok {
+		return MetricInfo{}, false
+	}
+	if vm == nil {
+		return info, true
+	}
+	if turnenDCGMUnavailable[metricName] {
+		return MetricInfo{}, false
+	}
+	name, renamed := turnenDCGMRenames[metricName]
+	if !renamed {
+		name = metricName
+	}
+	unit := info.Unit
+	if metricName == "nvlink_bandwidth_total" {
+		unit = "B/s" // turnen's nvlink_throughput_bytes_per_second is bytes/s, not MB/s
+	}
+	return MetricInfo{VMMetric: vm.DCGMPrefix + name + vm.ValueSuffix, Unit: unit}, true
+}
 
 var SupportedVmstatGroups = map[string][]string{
 	"cpu":    {"cpu_id", "cpu_sy", "cpu_us", "cpu_wa"},

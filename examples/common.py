@@ -10,13 +10,25 @@ class Config(TypedDict):
     client_id: str
     client_secret: str
     token_url: str
+    tds_client_id: str
+    tds_client_secret: str
+    tds_token_url: str
     jobid: str
     cluster: str
 
 def generate_token(config: Config) -> str:
+    TDS_CLUSTERS = ['turnen']
+    if config['cluster'] in TDS_CLUSTERS:
+        client_id = config['tds_client_id']
+        client_secret = config['tds_client_secret']
+        token_url = config['tds_token_url']
+    else:
+        client_id = config['client_id']
+        client_secret = config['client_secret']
+        token_url = config['token_url']
 
-    basic = requests.auth.HTTPBasicAuth(config['client_id'], config['client_secret'])
-    r = requests.post(config['token_url'], data={'grant_type': 'client_credentials'}, auth=basic)
+    basic = requests.auth.HTTPBasicAuth(client_id, client_secret)
+    r = requests.post(token_url, data={'grant_type': 'client_credentials'}, auth=basic)
     r.raise_for_status()
     return cast(str, r.json()['access_token'])
 

@@ -45,18 +45,35 @@ func NewClient(config *util.Config) *Client {
 	}
 }
 
-func (c *Client) GetDcgmMetric(metricName string, nodes []util.Node, from time.Time, to time.Time, vcluster string, logger *zerolog.Logger) (*elastic.DcgmMetric, error) {
+func (c *Client) GetDcgmMetric(metricName string, nodes []util.Node, from time.Time, to time.Time, vcluster string, vm *util.VMConfig, logger *zerolog.Logger) (*elastic.DcgmMetric, error) {
 	if logger == nil {
 		logger = logging.Get()
 	}
 
-	info, ok := SupportedDCGMMetrics[metricName]
+	info, ok := DCGMInfo(metricName, vm)
 	if !ok {
 		return nil, fmt.Errorf("Unsupported DCGM metric: %v", metricName)
 	}
 
+	queryVcluster := vcluster
+	hostLabel := "hostname"
+	gpuLabel := "gpu_id"
+	gpuValuePrefix := ""
+	if vm != nil {
+		if vm.Vcluster != "" {
+			queryVcluster = vm.Vcluster
+		}
+		if vm.HostLabel != "" {
+			hostLabel = vm.HostLabel
+		}
+		if vm.GPULabel != "" {
+			gpuLabel = vm.GPULabel
+		}
+		gpuValuePrefix = vm.GPUValuePrefix
+	}
+
 	step := getStep(from, to, 10*time.Second) // [TO DO] avoid hard-coding the step duration
-	query := buildNodeRegexQuery(info.VMMetric, vcluster, nodes)
+	query := buildNodeRegexQuery(info.VMMetric, queryVcluster, hostLabel, nodes)
 
 	logger.Debug().Msgf("VictoriaMetrics metric=%v query=%v start=%v end=%v step=%v", metricName, query, from.Unix(), to.Unix(), step)
 
@@ -84,11 +101,11 @@ func (c *Client) GetDcgmMetric(metricName string, nodes []util.Node, from time.T
 	}
 
 	for _, series := range resp.Data.Result {
-		hostname := series.Metric["hostname"]
-		gpuIDStr := series.Metric["gpu_id"]
+		hostname := series.Metric[hostLabel]
+		gpuIDStr := strings.TrimPrefix(series.Metric[gpuLabel], gpuValuePrefix)
 		gpuID, err := strconv.Atoi(gpuIDStr)
 		if err != nil {
-			return nil, fmt.Errorf("Failed parsing gpu_id=%v as integer", gpuIDStr)
+			return nil, fmt.Errorf("Failed parsing %v=%v as integer", gpuLabel, gpuIDStr)
 		}
 
 		// Ensure the per-GPU slot exists and is zero-filled for the whole grid
@@ -145,7 +162,7 @@ func (c *Client) GetVmstatMetric(metricName string, nodes []util.Node, from time
 		return nil, fmt.Errorf("Unsupported vmstat metric: %v", metricName)
 	}
 
-	query := buildNodeRegexQuery(info.VMMetric, vcluster, nodes)
+	query := buildNodeRegexQuery(info.VMMetric, vcluster, "hostname", nodes)
 	seriesByNode, err := c.fetchVmstatSeries(map[string]string{metricName: info.VMMetric}, query, from, to, vcluster, logger)
 	if err != nil {
 		return nil, err
@@ -307,13 +324,13 @@ func (c *Client) queryRange(query string, from time.Time, to time.Time, step str
 }
 
 // build a PromQL query that filters by vcluster and by a regex list of hostnames
-func buildNodeRegexQuery(metric string, vcluster string, nodes []util.Node) string {
+func buildNodeRegexQuery(metric string, vcluster string, hostLabel string, nodes []util.Node) string {
 	hostnames := make([]string, 0, len(nodes))
 	for _, n := range nodes {
 		hostnames = append(hostnames, regexp.QuoteMeta(n.Nid))
 	}
 	regex := strings.Join(hostnames, "|")
-	return fmt.Sprintf(`%v{vcluster="%v", hostname=~"%v"}`, metric, vcluster, regex)
+	return fmt.Sprintf(`%v{vcluster="%v", %v=~"%v"}`, metric, vcluster, hostLabel, regex)
 }
 
 // build a PromQL series selector matching all the metrics of a group at once

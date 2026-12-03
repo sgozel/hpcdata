@@ -2,5 +2,8 @@ base_url: 'https://api.cscs.ch/hpcdata/beta'
 client_id: <consumer-key>
 client_secret: <consumer-secret>
 token_url: 'https://auth.cscs.ch/auth/realms/firecrest-clients/protocol/openid-connect/token'
+tds_client_id: <tds-consumer-key>
+tds_client_secret: <tds-consumer-secret>
+tds_token_url: 'https://auth-tds.cscs.ch/auth/realms/firecrest-clients/protocol/openid-connect/token'
 jobid: <job-id>
-cluster: <cluster-name> # e.g. 'daint`', 'santis', 'clariden'
+cluster: <cluster-name> # e.g. 'daint`', 'santis', 'clariden', 'turnen'

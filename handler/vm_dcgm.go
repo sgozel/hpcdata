@@ -31,19 +31,19 @@ func (h vmDcgm) Get(w http.ResponseWriter, r *http.Request) {
 	systemName := vars["system_name"]
 	metricName := vars["metric_name"]
 
-	info, ok := victoriametrics.SupportedDCGMMetrics[metricName]
+	cluster_config, err := h.config.GetClusterConfig(systemName)
+	pie(logger.Warn, err, "", http.StatusBadRequest)
+
+	info, ok := victoriametrics.DCGMInfo(metricName, cluster_config.GetVMConfig())
 	if !ok {
-		pie(logger.Warn, condition_error{fmt.Sprintf("Unsupported DCGM metric: %v", metricName)}, "", http.StatusBadRequest)
+		pie(logger.Warn, condition_error{fmt.Sprintf("Unsupported DCGM metric %v on cluster %v", metricName, systemName)}, "", http.StatusBadRequest)
 	}
 
 	logger.Debug().Msgf("Passed all security checks to fetch VM DCGM metric=%v for job=%+v in the time window from=%v to=%v", metricName, job, from, to)
 
-	cluster_config, err := h.config.GetClusterConfig(systemName)
-	pie(logger.Warn, err, "", http.StatusBadRequest)
-
 	nodes := resolve_requested_nodes(r, job, logger)
 
-	dcgmData, err := h.vmclient.GetDcgmMetric(metricName, nodes, from, to, cluster_config.Name, logger)
+	dcgmData, err := h.vmclient.GetDcgmMetric(metricName, nodes, from, to, cluster_config.Name, cluster_config.GetVMConfig(), logger)
 	pie(logger.Error, err, fmt.Sprintf("Failed getting DCGM metric %v", metricName), http.StatusInternalServerError)
 
 	ret := struct {

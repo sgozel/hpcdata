@@ -35,11 +35,26 @@ type VictoriaMetricsConfig struct {
 type SecurityConfig struct {
 	AllowAnyJob []string `yaml:"allow_any_job"`
 }
-type ClusterConfig struct {
-	Name        string `yaml:"name"`
-	F7tURL      string `yaml:"f7t_url"`
-	ElasticName string `yaml:"elastic_name"`
+type VMConfig struct {
+	Vcluster       string `yaml:"vcluster"`
+	DCGMPrefix     string `yaml:"dcgm_prefix"`
+	ValueSuffix    string `yaml:"value_suffix"`
+	HostLabel      string `yaml:"host_label"`
+	GPULabel       string `yaml:"gpu_label"`
+	GPUValuePrefix string `yaml:"gpu_value_prefix"`
 }
+
+type ClusterConfig struct {
+	Name        string    `yaml:"name"`
+	F7tURL      string    `yaml:"f7t_url"`
+	ElasticName string    `yaml:"elastic_name"`
+	VM          *VMConfig `yaml:"vm"`
+}
+
+func (c *ClusterConfig) GetVMConfig() *VMConfig {
+	return c.VM
+}
+
 type RedisConfig struct {
 	Address  string `yaml:"address"`
 	Password string `yaml:"password"`
