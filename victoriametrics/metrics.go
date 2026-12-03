@@ -85,6 +85,58 @@ var vmstatMetrics = map[string]string{
 	"system_in": "/s",
 }
 
+type vmstatTransform struct {
+	VMName string  // full VictoriaMetrics metric name on turnen
+	Rate   bool    // raw counter: query via rate(...[2m]) keep_metric_names
+	Scale  float64 // multiply the returned value by this to get the classic unit
+}
+
+// turnen (openchami): vmstat-equivalent metrics live under node_exporter-style
+// names with prefix node_ (component="vmstat" for /proc/vmstat, component="meminfo"
+// for /proc/meminfo). Values are normalized to the classic units (see vmstatMetrics):
+//   - meminfo gauges are bytes, multiplied by 1/1024 to get KiB
+//   - /proc/vmstat counters (pages, kB) are converted to rates VM-side via rate(),
+//     then scaled: pgpgin/pgpgout count in KiB (≈ blocks/s for 1 KiB blocks),
+//     pswpin/pswpout count in 4 KiB pages
+var turnenVmstatMapping = map[string]vmstatTransform{
+	"io_bi":     {VMName: "node_pgpgin", Rate: true, Scale: 1},
+	"io_bo":     {VMName: "node_pgpgout", Rate: true, Scale: 1},
+	"swap_si":   {VMName: "node_pswpin", Rate: true, Scale: 4},
+	"swap_so":   {VMName: "node_pswpout", Rate: true, Scale: 4},
+	"mem_free":  {VMName: "node_mem_free", Rate: false, Scale: 1.0 / 1024.0},
+	"mem_buff":  {VMName: "node_buffers", Rate: false, Scale: 1.0 / 1024.0},
+	"mem_cache": {VMName: "node_cached", Rate: false, Scale: 1.0 / 1024.0},
+}
+
+// resolve a short vmstat metric name for a cluster's VictoriaMetrics scheme.
+//   - vm == nil selects the classic clariden/daint naming (cray_storage.cray_vmstat.<name>_value);
+//   - vm != nil (e.g. turnen) maps the short name to its node_* equivalent and rejects names unavailable on that cluster.
+func VMStatInfo(metricName string, vm *util.VMConfig) (MetricInfo, bool) {
+	unit, ok := vmstatMetrics[metricName]
+	if !ok {
+		return MetricInfo{}, false
+	}
+	if vm == nil {
+		return MetricInfo{VMMetric: vmstatMetricPrefix + metricName + vmstatMetricValueSuffix, Unit: unit}, true
+	}
+	t, ok := turnenVmstatMapping[metricName]
+	if !ok {
+		return MetricInfo{}, false
+	}
+	return MetricInfo{VMMetric: t.VMName, Unit: unit}, true
+}
+
+// VMStatTransform returns the turnen-specific query/value transform for a short
+// vmstat metric name. ok is false for classic clusters (no transform needed) or
+// unknown/unavailable names.
+func VMStatTransform(metricName string, vm *util.VMConfig) (vmstatTransform, bool) {
+	if vm == nil {
+		return vmstatTransform{}, false
+	}
+	t, ok := turnenVmstatMapping[metricName]
+	return t, ok
+}
+
 type MetricInfo struct {
 	VMMetric string // full Prometheus metric name as stored in VictoriaMetrics
 	Unit     string // metric unit
@@ -165,4 +217,20 @@ var SupportedVmstatGroups = map[string][]string{
 	"procs":  {"procs_b", "procs_r"},
 	"swap":   {"swap_si", "swap_so"},
 	"system": {"system_cs", "system_in"},
+}
+
+// vmstat groups used as proof-of-principle on turnen: io, swap, mem (without mem_swpd)
+// other groups either are totally absent, or don't have an obvious equivalent
+var SupportedTurnenVmstatGroups = map[string][]string{
+	"io":   {"io_bi", "io_bo"},
+	"mem":  {"mem_buff", "mem_cache", "mem_free"},
+	"swap": {"swap_si", "swap_so"},
+}
+
+// supported groups for a cluster's VictoriaMetrics scheme
+func VMStatGroups(vm *util.VMConfig) map[string][]string {
+	if vm == nil {
+		return SupportedVmstatGroups
+	}
+	return SupportedTurnenVmstatGroups
 }

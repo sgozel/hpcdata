@@ -47,6 +47,11 @@ def main(metrics_to_plot: list[str] | None = None, max_hole_size: int = -1) -> N
             print(f'Fetching: {metric} ...')
             
             r = requests.get(f"{config['base_url']}/metrics/{cluster}/{jobid}/node/{metric}", headers=auth_header)
+            if r.status_code == 400:
+                # metric not available on this cluster (e.g. cpu_* on turnen)
+                detail = r.text.strip()
+                print(f'Skipping metric {metric}: not supported on cluster {cluster}. ({detail})')
+                continue
             r.raise_for_status()
 
             response = r.json()

@@ -41,19 +41,19 @@ func (h vmVmstat) Get(w http.ResponseWriter, r *http.Request) {
 	systemName := vars["system_name"]
 	metricName := vars["metric_name"]
 
-	info, ok := victoriametrics.SupportedVmstatMetrics[metricName]
+	cluster_config, err := h.config.GetClusterConfig(systemName)
+	pie(logger.Warn, err, "", http.StatusBadRequest)
+
+	info, ok := victoriametrics.VMStatInfo(metricName, cluster_config.GetVMConfig())
 	if !ok {
-		pie(logger.Warn, condition_error{fmt.Sprintf("Unsupported vmstat metric: %v", metricName)}, "", http.StatusBadRequest)
+		pie(logger.Warn, condition_error{fmt.Sprintf("Unsupported vmstat metric %v on cluster %v", metricName, systemName)}, "", http.StatusBadRequest)
 	}
 
 	logger.Debug().Msgf("Passed all security checks to fetch VM vmstat metric=%v for job=%+v in the time window from=%v to=%v", metricName, job, from, to)
 
-	cluster_config, err := h.config.GetClusterConfig(systemName)
-	pie(logger.Warn, err, "", http.StatusBadRequest)
-
 	nodes := resolve_requested_nodes(r, job, logger)
 
-	vmstatData, err := h.vmclient.GetVmstatMetric(metricName, nodes, from, to, cluster_config.Name, logger)
+	vmstatData, err := h.vmclient.GetVmstatMetric(metricName, nodes, from, to, cluster_config.Name, cluster_config.GetVMConfig(), logger)
 	pie(logger.Error, err, fmt.Sprintf("Failed getting vmstat metric %v", metricName), http.StatusInternalServerError)
 
 	ret := struct {
@@ -76,18 +76,18 @@ func (h vmVmstatGroup) Get(w http.ResponseWriter, r *http.Request) {
 	systemName := vars["system_name"]
 	group := vars["group"]
 
-	if _, ok := victoriametrics.SupportedVmstatGroups[group]; !ok {
-		pie(logger.Warn, condition_error{fmt.Sprintf("Unsupported vmstat metric group: %v", group)}, "", http.StatusBadRequest)
+	cluster_config, err := h.config.GetClusterConfig(systemName)
+	pie(logger.Warn, err, "", http.StatusBadRequest)
+
+	if _, ok := victoriametrics.VMStatGroups(cluster_config.GetVMConfig())[group]; !ok {
+		pie(logger.Warn, condition_error{fmt.Sprintf("Unsupported vmstat metric group %v on cluster %v", group, systemName)}, "", http.StatusBadRequest)
 	}
 
 	logger.Debug().Msgf("Passed all security checks to fetch VM vmstat group=%v for job=%+v in the time window from=%v to=%v", group, job, from, to)
 
-	cluster_config, err := h.config.GetClusterConfig(systemName)
-	pie(logger.Warn, err, "", http.StatusBadRequest)
-
 	nodes := resolve_requested_nodes(r, job, logger)
 
-	vmstatData, err := h.vmclient.GetVmstatGroup(group, nodes, from, to, cluster_config.Name, logger)
+	vmstatData, err := h.vmclient.GetVmstatGroup(group, nodes, from, to, cluster_config.Name, cluster_config.GetVMConfig(), logger)
 	pie(logger.Error, err, fmt.Sprintf("Failed getting vmstat metric group %v", group), http.StatusInternalServerError)
 
 	ret := struct {
@@ -97,7 +97,10 @@ func (h vmVmstatGroup) Get(w http.ResponseWriter, r *http.Request) {
 	for nid, nodeMetrics := range vmstatData.MetricByNode {
 		nodeRet := map[string]any{}
 		for metricName, data := range nodeMetrics {
-			info := victoriametrics.SupportedVmstatMetrics[metricName]
+			info, ok := victoriametrics.VMStatInfo(metricName, cluster_config.GetVMConfig())
+			if !ok {
+				continue
+			}
 			nodeRet[metricName] = data
 			nodeRet[fmt.Sprintf("%v_unit", metricName)] = info.Unit
 		}

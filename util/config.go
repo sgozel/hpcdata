@@ -38,6 +38,7 @@ type SecurityConfig struct {
 type VMConfig struct {
 	Vcluster       string `yaml:"vcluster"`
 	DCGMPrefix     string `yaml:"dcgm_prefix"`
+	VMStatPrefix   string `yaml:"vmstat_prefix"`
 	ValueSuffix    string `yaml:"value_suffix"`
 	HostLabel      string `yaml:"host_label"`
 	GPULabel       string `yaml:"gpu_label"`

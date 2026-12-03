@@ -43,15 +43,26 @@ def main(max_hole_size: int = -1) -> None:
             groups[group] = {metric: all_vmstat_metrics[metric] for metric in all_vmstat_groups[group]}
 
         responses = {}
+        skipped_groups = []
         for group in groups.keys():
             print('='*30)
             print(f'Fetching: {group} ...')
             r = requests.get(f"{config['base_url']}/metrics/{cluster}/{jobid}/node/vmstat/{group}", headers=auth_header)
+            if r.status_code == 400:
+                # group not available on this cluster (e.g. cpu/procs/system on turnen)
+                detail = r.text.strip()
+                print(f'Skipping group {group}: not supported on cluster {cluster}. ({detail})')
+                skipped_groups.append(group)
+                continue
             r.raise_for_status()
             responses[group] = r.json()
 
-        time = [datetime.datetime.fromtimestamp(x) for x in responses[VMSTAT_GROUPS_TO_PLOT[0]]['time']]
-        nodes = responses[VMSTAT_GROUPS_TO_PLOT[0]]['nodes']
+        plot_groups = [g for g in groups.keys() if g in responses]
+        if not plot_groups:
+            raise SystemExit(f'None of the groups {VMSTAT_GROUPS_TO_PLOT} are supported on cluster {cluster}.')
+
+        time = [datetime.datetime.fromtimestamp(x) for x in responses[plot_groups[0]]['time']]
+        nodes = responses[plot_groups[0]]['nodes']
 
         markers = ['>', '^', 'v', 's']
         for nodeid, nodeData in nodes.items():
@@ -61,19 +72,23 @@ def main(max_hole_size: int = -1) -> None:
             fig.set_figheight(10)
             axes = axes.flatten()
 
-            for ax, group in zip(axes, groups.keys()):
+            for ax, group in zip(axes, plot_groups):
 
                 if nodeid not in responses[group]['nodes']:
                     print(f'No {group} data for {nodeid}. Skipping subplot.')
                     continue
 
                 cpt = 0
+                node_metrics = responses[group]['nodes'][nodeid]
                 for metric, unit in groups[group].items():
+                    if metric not in node_metrics:
+                        # metric not available on this cluster (e.g. mem_swpd on turnen)
+                        continue
                     if max_hole_size == -1:
-                        data = responses[group]['nodes'][nodeid][metric]
+                        data = node_metrics[metric]
                     else:
                         data = interpolate(
-                            y=responses[group]['nodes'][nodeid][metric],
+                            y=node_metrics[metric],
                             x=time,
                             max_hole_size=max_hole_size)
                     ax.plot(time, data,
