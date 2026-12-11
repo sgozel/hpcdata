@@ -44,6 +44,7 @@ func (h vmDcgm) Get(w http.ResponseWriter, r *http.Request) {
 	nodes := resolve_requested_nodes(r, job, logger)
 
 	dcgmData, err := h.vmclient.GetDcgmMetric(metricName, nodes, from, to, cluster_config.Name, cluster_config.GetVMConfig(), logger)
+
 	pie(logger.Error, err, fmt.Sprintf("Failed getting DCGM metric %v", metricName), http.StatusInternalServerError)
 
 	ret := struct {
